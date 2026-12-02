@@ -1,25 +1,28 @@
 import * as sdpTransform from 'sdp-transform';
+import type * as SdpTransform from 'sdp-transform';
 import { Logger } from '../../Logger';
 import {
-	MediaSection,
-	AnswerMediaSection,
-	OfferMediaSection
-} from './MediaSection';
-import {
+	RemoteMediaSection,
+	RemoteAnswerMediaSection,
+	RemoteOfferMediaSection,
+} from './RemoteMediaSection';
+import type {
 	IceParameters,
 	IceCandidate,
 	DtlsParameters,
 	DtlsRole,
-	PlainRtpParameters
+	PlainRtpParameters,
 } from '../../Transport';
-import { ProducerCodecOptions } from '../../Producer';
-import { MediaKind, RtpParameters } from '../../RtpParameters';
-import { SctpParameters } from '../../SctpParameters';
+import type { ProducerCodecOptions } from '../../Producer';
+import type { MediaKind, RtpParameters } from '../../RtpParameters';
+import type { SctpParameters } from '../../SctpParameters';
+import { version as mediasoupClientVersion } from '../../';
+
+const DependencyDescriptorCodecs = ['av1', 'h264', 'vp9'];
 
 const logger = new Logger('RemoteSdp');
 
-export class RemoteSdp
-{
+export class RemoteSdp {
 	// Remote ICE parameters.
 	private _iceParameters?: IceParameters;
 	// Remote ICE candidates.
@@ -30,359 +33,357 @@ export class RemoteSdp
 	private readonly _sctpParameters?: SctpParameters;
 	// Parameters for plain RTP (no SRTP nor DTLS no BUNDLE).
 	private readonly _plainRtpParameters?: PlainRtpParameters;
-	// Whether this is Plan-B SDP.
 	private readonly _planB: boolean;
-	// MediaSection instances with same order as in the SDP.
-	private readonly _mediaSections: MediaSection[] = [];
-	// MediaSection indices indexed by MID.
+	// RemoteMediaSection instances with same order as in the SDP.
+	private readonly _mediaSections: RemoteMediaSection[] = [];
+	// RemoteMediaSection indices indexed by MID.
 	private readonly _midToIndex: Map<string, number> = new Map();
 	// First MID.
 	private _firstMid?: string;
 	// SDP object.
-	private readonly _sdpObject: any;
+	private readonly _sdpObject: SdpTransform.SessionDescription;
 
-	constructor(
-		{
-			iceParameters,
-			iceCandidates,
-			dtlsParameters,
-			sctpParameters,
-			plainRtpParameters,
-			planB = false
-		}:
-		{
-			iceParameters?: IceParameters;
-			iceCandidates?: IceCandidate[];
-			dtlsParameters?: DtlsParameters;
-			sctpParameters?: SctpParameters;
-			plainRtpParameters?: PlainRtpParameters;
-			planB?: boolean;
-		}
-	)
-	{
+	constructor({
+		iceParameters,
+		iceCandidates,
+		dtlsParameters,
+		sctpParameters,
+		plainRtpParameters,
+		planB = false,
+	}: {
+		iceParameters?: IceParameters;
+		iceCandidates?: IceCandidate[];
+		dtlsParameters?: DtlsParameters;
+		sctpParameters?: SctpParameters;
+		plainRtpParameters?: PlainRtpParameters;
+		planB?: boolean;
+	}) {
 		this._iceParameters = iceParameters;
 		this._iceCandidates = iceCandidates;
-		this._dtlsParameters = dtlsParameters;
+		this._dtlsParameters = dtlsParameters && { ...dtlsParameters };
 		this._sctpParameters = sctpParameters;
 		this._plainRtpParameters = plainRtpParameters;
 		this._planB = planB;
-		this._sdpObject =
-		{
-			version : 0,
-			origin  :
-			{
-				address        : '0.0.0.0',
-				ipVer          : 4,
-				netType        : 'IN',
-				sessionId      : 10000,
-				sessionVersion : 0,
-				username       : 'mediasoup-client'
+		this._sdpObject = {
+			version: 0,
+			origin: {
+				address: '0.0.0.0',
+				ipVer: 4,
+				netType: 'IN',
+				sessionId: '10000',
+				sessionVersion: 0,
+				username: `mediasoup-client-v${mediasoupClientVersion}`,
 			},
-			name   : '-',
-			timing : { start: 0, stop: 0 },
-			media  : []
+			name: '-',
+			timing: { start: 0, stop: 0 },
+			media: [],
 		};
 
+		// Indicate support of RFC 8445 (ICE bis / ice2).
+		this._sdpObject.iceOptions = 'ice2';
+
 		// If ICE parameters are given, add ICE-Lite indicator.
-		if (iceParameters && iceParameters.iceLite)
-		{
+		if (iceParameters?.iceLite) {
 			this._sdpObject.icelite = 'ice-lite';
 		}
 
 		// If DTLS parameters are given, assume WebRTC and BUNDLE.
-		if (dtlsParameters)
-		{
+		if (dtlsParameters) {
+			// NOTE: This is not standard anymore (it was removed in RFC 8830),
+			// however some WebRTC clients still rely on it.
 			this._sdpObject.msidSemantic = { semantic: 'WMS', token: '*' };
 
 			// NOTE: We take the latest fingerprint.
 			const numFingerprints = this._dtlsParameters!.fingerprints.length;
 
-			this._sdpObject.fingerprint =
-			{
-				type : dtlsParameters.fingerprints[numFingerprints - 1].algorithm,
-				hash : dtlsParameters.fingerprints[numFingerprints - 1].value
+			this._sdpObject.fingerprint = {
+				type: dtlsParameters.fingerprints[numFingerprints - 1]!.algorithm,
+				hash: dtlsParameters.fingerprints[numFingerprints - 1]!.value,
 			};
 
-			this._sdpObject.groups = [ { type: 'BUNDLE', mids: '' } ];
+			this._sdpObject.groups = [{ type: 'BUNDLE', mids: '' }];
 		}
 
 		// If there are plain RPT parameters, override SDP origin.
-		if (plainRtpParameters)
-		{
+		if (plainRtpParameters) {
 			this._sdpObject.origin.address = plainRtpParameters.ip;
 			this._sdpObject.origin.ipVer = plainRtpParameters.ipVersion;
 		}
 	}
 
-	updateIceParameters(iceParameters: IceParameters): void
-	{
-		logger.debug(
-			'updateIceParameters() [iceParameters:%o]',
-			iceParameters);
+	updateIceParameters(iceParameters: IceParameters): void {
+		logger.debug('updateIceParameters() [iceParameters:%o]', iceParameters);
 
 		this._iceParameters = iceParameters;
 		this._sdpObject.icelite = iceParameters.iceLite ? 'ice-lite' : undefined;
 
-		for (const mediaSection of this._mediaSections)
-		{
+		for (const mediaSection of this._mediaSections) {
 			mediaSection.setIceParameters(iceParameters);
 		}
 	}
 
-	updateDtlsRole(role: DtlsRole): void
-	{
+	updateDtlsRole(role: DtlsRole): void {
 		logger.debug('updateDtlsRole() [role:%s]', role);
 
 		this._dtlsParameters!.role = role;
 
-		for (const mediaSection of this._mediaSections)
-		{
+		for (const mediaSection of this._mediaSections) {
 			mediaSection.setDtlsRole(role);
 		}
 	}
 
-	getNextMediaSectionIdx(): { idx: number; reuseMid?: string }
-	{
-		// If a closed media section is found, return its index.
-		for (let idx = 0; idx < this._mediaSections.length; ++idx)
-		{
-			const mediaSection = this._mediaSections[idx];
+	/**
+	 * Set session level a=extmap-allow-mixed attibute.
+	 */
+	setSessionExtmapAllowMixed(): void {
+		logger.debug('setSessionExtmapAllowMixed()');
 
-			if (mediaSection.closed)
+		this._sdpObject.extmapAllowMixed = 'extmap-allow-mixed';
+	}
+
+	getNextMediaSectionIdx(): { idx: number; reuseMid?: string } {
+		// If a closed media section is found, return its index.
+		for (let idx = 0; idx < this._mediaSections.length; ++idx) {
+			const mediaSection = this._mediaSections[idx]!;
+
+			if (mediaSection.closed) {
 				return { idx, reuseMid: mediaSection.mid };
+			}
 		}
 
 		// If no closed media section is found, return next one.
 		return { idx: this._mediaSections.length };
 	}
 
-	send(
-		{
+	send({
+		offerMediaObject,
+		reuseMid,
+		offerRtpParameters,
+		answerRtpParameters,
+		codecOptions,
+	}: {
+		offerMediaObject: SdpTransform.MediaDescription;
+		reuseMid?: string;
+		offerRtpParameters: RtpParameters;
+		answerRtpParameters: RtpParameters;
+		codecOptions?: ProducerCodecOptions;
+	}): void {
+		const mediaSection = new RemoteAnswerMediaSection({
+			iceParameters: this._iceParameters,
+			iceCandidates: this._iceCandidates,
+			dtlsParameters: this._dtlsParameters,
+			plainRtpParameters: this._plainRtpParameters,
+			planB: this._planB,
 			offerMediaObject,
-			reuseMid,
 			offerRtpParameters,
 			answerRtpParameters,
 			codecOptions,
-			extmapAllowMixed = false
-		}:
-		{
-			offerMediaObject: any;
-			reuseMid?: string;
-			offerRtpParameters: RtpParameters;
-			answerRtpParameters: RtpParameters;
-			codecOptions?: ProducerCodecOptions;
-			extmapAllowMixed? : boolean;
+		});
+
+		const mediaObject = mediaSection.getObject();
+
+		// Remove Dependency Descriptor extension unless there is support for
+		// the codec in mediasoup.
+		const ddCodec = mediaObject.rtp.find(rtp =>
+			DependencyDescriptorCodecs.includes(rtp.codec.toLowerCase())
+		);
+
+		if (!ddCodec) {
+			mediaObject.ext = mediaObject.ext?.filter(
+				extmap =>
+					extmap.uri !==
+					'https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension'
+			);
 		}
-	): void
-	{
-		const mediaSection = new AnswerMediaSection(
-			{
-				iceParameters      : this._iceParameters,
-				iceCandidates      : this._iceCandidates,
-				dtlsParameters     : this._dtlsParameters,
-				plainRtpParameters : this._plainRtpParameters,
-				planB              : this._planB,
-				offerMediaObject,
-				offerRtpParameters,
-				answerRtpParameters,
-				codecOptions,
-				extmapAllowMixed
-			});
 
 		// Unified-Plan with closed media section replacement.
-		if (reuseMid)
-		{
-			this._replaceMediaSection(mediaSection, reuseMid);
+		if (reuseMid) {
+			this.replaceMediaSection(mediaSection, reuseMid);
 		}
 		// Unified-Plan or Plan-B with different media kind.
-		else if (!this._midToIndex.has(mediaSection.mid))
-		{
-			this._addMediaSection(mediaSection);
+		else if (!this._midToIndex.has(mediaSection.mid)) {
+			this.addMediaSection(mediaSection);
 		}
 		// Plan-B with same media kind.
-		else
-		{
-			this._replaceMediaSection(mediaSection);
+		else {
+			this.replaceMediaSection(mediaSection);
 		}
 	}
 
-	receive(
-		{
+	receive({
+		mid,
+		kind,
+		offerRtpParameters,
+		streamId,
+		trackId,
+	}: {
+		mid: string;
+		kind: MediaKind;
+		offerRtpParameters: RtpParameters;
+		streamId: string;
+		trackId: string;
+	}): void {
+		if (this._planB) {
+			const idx = this._midToIndex.get(mid);
+
+			if (idx !== undefined) {
+				const mediaSection = this._mediaSections[
+					idx
+				] as RemoteOfferMediaSection;
+
+				mediaSection.planBReceive(offerRtpParameters, streamId, trackId);
+
+				return;
+			}
+		} else {
+			// Mediasoup may send both 1-byte and 2-byte RTP header extensions.
+			this.setSessionExtmapAllowMixed();
+		}
+
+		const mediaSection = new RemoteOfferMediaSection({
+			iceParameters: this._iceParameters,
+			iceCandidates: this._iceCandidates,
+			dtlsParameters: this._dtlsParameters,
+			plainRtpParameters: this._plainRtpParameters,
+			planB: this._planB,
 			mid,
 			kind,
 			offerRtpParameters,
 			streamId,
-			trackId
-		}:
-		{
-			mid: string;
-			kind: MediaKind;
-			offerRtpParameters: RtpParameters;
-			streamId: string;
-			trackId: string;
-		}
-	): void
-	{
-		const idx = this._midToIndex.get(mid);
-		let mediaSection: OfferMediaSection | undefined;
+			trackId,
+		});
 
-		if (idx !== undefined)
-			mediaSection = this._mediaSections[idx] as OfferMediaSection;
+		// Let's try to recycle a closed media section (if any).
+		// NOTE: We cannot recycle a closed m=audio section as m=video (or vice
+		// versa). Firefox rejects the SDP when the media type of a recycled m-line
+		// changes.
+		const oldMediaSection = this._mediaSections.find(
+			m => m.closed && m.getObject().type === kind
+		);
 
-		// Unified-Plan or different media kind.
-		if (!mediaSection)
-		{
-			mediaSection = new OfferMediaSection(
-				{
-					iceParameters      : this._iceParameters,
-					iceCandidates      : this._iceCandidates,
-					dtlsParameters     : this._dtlsParameters,
-					plainRtpParameters : this._plainRtpParameters,
-					planB              : this._planB,
-					mid,
-					kind,
-					offerRtpParameters,
-					streamId,
-					trackId
-				});
-
-			// Let's try to recycle a closed media section (if any).
-			// NOTE: Yes, we can recycle a closed m=audio section with a new m=video.
-			const oldMediaSection = this._mediaSections.find((m) => (m.closed));
-
-			if (oldMediaSection)
-			{
-				this._replaceMediaSection(mediaSection, oldMediaSection.mid);
-			}
-			else
-			{
-				this._addMediaSection(mediaSection);
-			}
-		}
-		// Plan-B.
-		else
-		{
-			mediaSection.planBReceive({ offerRtpParameters, streamId, trackId });
-
-			this._replaceMediaSection(mediaSection);
+		if (oldMediaSection) {
+			this.replaceMediaSection(mediaSection, oldMediaSection.mid);
+		} else {
+			this.addMediaSection(mediaSection);
 		}
 	}
 
-	disableMediaSection(mid: string): void
-	{
-		const idx = this._midToIndex.get(mid);
+	planBStopReceiving(mid: string, offerRtpParameters: RtpParameters): void {
+		const mediaSection = this.findMediaSection(mid) as RemoteOfferMediaSection;
 
-		if (idx === undefined)
-		{
-			throw new Error(`no media section found with mid '${mid}'`);
-		}
+		mediaSection.planBStopReceiving(offerRtpParameters);
+	}
 
-		const mediaSection = this._mediaSections[idx];
+	pauseMediaSection(mid: string): void {
+		const mediaSection = this.findMediaSection(mid);
+
+		mediaSection.pause();
+	}
+
+	resumeSendingMediaSection(mid: string): void {
+		const mediaSection = this.findMediaSection(mid);
+
+		mediaSection.resume();
+	}
+
+	resumeReceivingMediaSection(mid: string): void {
+		const mediaSection = this.findMediaSection(mid);
+
+		mediaSection.resume();
+	}
+
+	disableMediaSection(mid: string): void {
+		const mediaSection = this.findMediaSection(mid);
 
 		mediaSection.disable();
 	}
 
-	closeMediaSection(mid: string): void
-	{
-		const idx = this._midToIndex.get(mid);
-
-		if (idx === undefined)
-		{
-			throw new Error(`no media section found with mid '${mid}'`);
-		}
-
-		const mediaSection = this._mediaSections[idx];
+	/**
+	 * Closes media section. Returns true if the given MID corresponds to a m
+	 * section that has been indeed closed. False otherwise.
+	 *
+	 * NOTE: Closing the first m section is a pain since it invalidates the bundled
+	 * transport, so instead closing it we just disable it.
+	 */
+	closeMediaSection(mid: string): boolean {
+		const mediaSection = this.findMediaSection(mid);
 
 		// NOTE: Closing the first m section is a pain since it invalidates the
 		// bundled transport, so let's avoid it.
-		if (mid === this._firstMid)
-		{
+		if (mid === this._firstMid) {
 			logger.debug(
 				'closeMediaSection() | cannot close first media section, disabling it instead [mid:%s]',
-				mid);
+				mid
+			);
 
 			this.disableMediaSection(mid);
 
-			return;
+			return false;
 		}
 
 		mediaSection.close();
 
 		// Regenerate BUNDLE mids.
-		this._regenerateBundleMids();
+		this.regenerateBundleMids();
+
+		return true;
 	}
 
-	planBStopReceiving(
-		{
-			mid,
-			offerRtpParameters
-		}:
-		{
-			mid: string;
-			offerRtpParameters: RtpParameters;
-		}
-	): void
-	{
-		const idx = this._midToIndex.get(mid);
+	muxMediaSectionSimulcast(
+		mid: string,
+		encodings: RTCRtpEncodingParameters[]
+	): void {
+		const mediaSection = this.findMediaSection(mid) as RemoteAnswerMediaSection;
 
-		if (idx === undefined)
-		{
-			throw new Error(`no media section found with mid '${mid}'`);
-		}
+		mediaSection.muxSimulcastStreams(encodings);
 
-		const mediaSection = this._mediaSections[idx] as OfferMediaSection;
-
-		mediaSection.planBStopReceiving({ offerRtpParameters });
-		this._replaceMediaSection(mediaSection);
+		this.replaceMediaSection(mediaSection);
 	}
 
-	sendSctpAssociation({ offerMediaObject }: { offerMediaObject: any }): void
-	{
-		const mediaSection = new AnswerMediaSection(
-			{
-				iceParameters      : this._iceParameters,
-				iceCandidates      : this._iceCandidates,
-				dtlsParameters     : this._dtlsParameters,
-				sctpParameters     : this._sctpParameters,
-				plainRtpParameters : this._plainRtpParameters,
-				offerMediaObject
-			});
+	sendSctpAssociation({
+		offerMediaObject,
+	}: {
+		offerMediaObject: SdpTransform.MediaDescription;
+	}): void {
+		const mediaSection = new RemoteAnswerMediaSection({
+			iceParameters: this._iceParameters,
+			iceCandidates: this._iceCandidates,
+			dtlsParameters: this._dtlsParameters,
+			sctpParameters: this._sctpParameters,
+			plainRtpParameters: this._plainRtpParameters,
+			planB: this._planB,
+			offerMediaObject,
+		});
 
-		this._addMediaSection(mediaSection);
+		this.addMediaSection(mediaSection);
 	}
 
-	receiveSctpAssociation(
-		{ oldDataChannelSpec = false }:
-		{ oldDataChannelSpec?: boolean } = {}
-	): void
-	{
-		const mediaSection = new OfferMediaSection(
-			{
-				iceParameters      : this._iceParameters,
-				iceCandidates      : this._iceCandidates,
-				dtlsParameters     : this._dtlsParameters,
-				sctpParameters     : this._sctpParameters,
-				plainRtpParameters : this._plainRtpParameters,
-				mid                : 'datachannel',
-				kind               : 'application',
-				oldDataChannelSpec
-			});
+	receiveSctpAssociation(): void {
+		const mediaSection = new RemoteOfferMediaSection({
+			iceParameters: this._iceParameters,
+			iceCandidates: this._iceCandidates,
+			dtlsParameters: this._dtlsParameters,
+			sctpParameters: this._sctpParameters,
+			plainRtpParameters: this._plainRtpParameters,
+			planB: this._planB,
+			mid: 'datachannel',
+			kind: 'application',
+		});
 
-		this._addMediaSection(mediaSection);
+		this.addMediaSection(mediaSection);
 	}
 
-	getSdp(): string
-	{
+	getSdp(): string {
 		// Increase SDP version.
 		this._sdpObject.origin.sessionVersion++;
 
 		return sdpTransform.write(this._sdpObject);
 	}
 
-	_addMediaSection(newMediaSection: MediaSection): void
-	{
-		if (!this._firstMid)
+	private addMediaSection(newMediaSection: RemoteMediaSection): void {
+		if (!this._firstMid) {
 			this._firstMid = newMediaSection.mid;
+		}
 
 		// Add to the vector.
 		this._mediaSections.push(newMediaSection);
@@ -394,22 +395,22 @@ export class RemoteSdp
 		this._sdpObject.media.push(newMediaSection.getObject());
 
 		// Regenerate BUNDLE mids.
-		this._regenerateBundleMids();
+		this.regenerateBundleMids();
 	}
 
-	_replaceMediaSection(newMediaSection: MediaSection, reuseMid?: string): void
-	{
+	private replaceMediaSection(
+		newMediaSection: RemoteMediaSection,
+		reuseMid?: string
+	): void {
 		// Store it in the map.
-		if (typeof reuseMid === 'string')
-		{
+		if (typeof reuseMid === 'string') {
 			const idx = this._midToIndex.get(reuseMid);
 
-			if (idx === undefined)
-			{
+			if (idx === undefined) {
 				throw new Error(`no media section found for reuseMid '${reuseMid}'`);
 			}
 
-			const oldMediaSection = this._mediaSections[idx];
+			const oldMediaSection = this._mediaSections[idx]!;
 
 			// Replace the index in the vector with the new media section.
 			this._mediaSections[idx] = newMediaSection;
@@ -422,16 +423,14 @@ export class RemoteSdp
 			this._sdpObject.media[idx] = newMediaSection.getObject();
 
 			// Regenerate BUNDLE mids.
-			this._regenerateBundleMids();
-		}
-		else
-		{
+			this.regenerateBundleMids();
+		} else {
 			const idx = this._midToIndex.get(newMediaSection.mid);
 
-			if (idx === undefined)
-			{
+			if (idx === undefined) {
 				throw new Error(
-					`no media section found with mid '${newMediaSection.mid}'`);
+					`no media section found with mid '${newMediaSection.mid}'`
+				);
 			}
 
 			// Replace the index in the vector with the new media section.
@@ -442,14 +441,24 @@ export class RemoteSdp
 		}
 	}
 
-	_regenerateBundleMids(): void
-	{
-		if (!this._dtlsParameters)
-			return;
+	private findMediaSection(mid: string): RemoteMediaSection {
+		const idx = this._midToIndex.get(mid);
 
-		this._sdpObject.groups[0].mids = this._mediaSections
-			.filter((mediaSection: MediaSection) => !mediaSection.closed)
-			.map((mediaSection: MediaSection) => mediaSection.mid)
+		if (idx === undefined) {
+			throw new Error(`no media section found with mid '${mid}'`);
+		}
+
+		return this._mediaSections[idx]!;
+	}
+
+	private regenerateBundleMids(): void {
+		if (!this._dtlsParameters) {
+			return;
+		}
+
+		this._sdpObject.groups![0]!.mids = this._mediaSections
+			.filter((mediaSection: RemoteMediaSection) => !mediaSection.closed)
+			.map((mediaSection: RemoteMediaSection) => mediaSection.mid)
 			.join(' ');
 	}
 }

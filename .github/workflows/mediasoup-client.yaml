@@ -1,0 +1,77 @@
+name: mediasoup-client
+
+on:
+  push:
+    branches: [v3]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # Cancel a currently running workflow from the same PR, branch or tag when a
+  # new workflow is triggered.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The `release` npm script pushes a version-bump commit whose message carries
+  # a `[no-ci]` marker, which skips the `ci` job below. A run whose jobs are all
+  # skipped concludes as "skipped", which GitHub renders as a red "failing"
+  # status badge. This tiny job runs ONLY on those commits so the run concludes
+  # as "success" -> the branch badge stays green. On any other event it is
+  # skipped and `ci` alone drives the result.
+  no-ci-badge-guard:
+    if: ${{ contains(github.event.head_commit.message, '[no-ci]') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - run: 'true'
+
+  ci:
+    # Skip the release commit pushed by `npm run release` (its message carries a
+    # `[no-ci]` marker).
+    if: ${{ !contains(github.event.head_commit.message, '[no-ci]') }}
+    strategy:
+      matrix:
+        ci:
+          - os: ubuntu-24.04
+            node: 22
+          - os: ubuntu-26.04
+            node: 26
+          - os: macos-26
+            node: 26
+          - os: windows-2025
+            node: 24
+
+    runs-on: ${{ matrix.ci.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.ci.node }}
+
+      - name: Configure cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.npm
+          key: ${{ matrix.ci.os }}-node-${{ hashFiles('**/package.json') }}
+          restore-keys: |
+            ${{ matrix.ci.os }}-node-
+
+      - name: npm ci --foreground-scripts
+        run: npm ci --foreground-scripts
+
+      - name: npm audit --omit dev
+        run: npm audit --omit dev
+
+      - name: npm run lint
+        run: npm run lint
+
+      - name: npm run test
+        run: npm run test
+
+      - name: npm run publish:dry-run
+        run: npm run publish:dry-run

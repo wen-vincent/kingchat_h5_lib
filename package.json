@@ -1,57 +1,99 @@
 {
-  "name": "kingchat_h5_lib",
-  "version": "3.0.1",
-  "description": "mediasoup client side JavaScript library",
-  "contributors": [
-    "Iñaki Baz Castillo <ibc@aliax.net> (https://inakibaz.me)",
-    "José Luis Millán <jmillan@aliax.net> (https://github.com/jmillan)"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "http://10.200.0.3/jwl/jsyfzx/kingchat_root/kingchat_h5_lib.git"
-  },
-  "main": "lib/index.js",
-  "types": "lib/index.d.ts",
-  "engines": {
-    "node": ">=10"
-  },
-  "scripts": {
-    "typescript:build": "node npm-scripts.js typescript:build",
-    "typescript:watch": "node npm-scripts.js typescript:watch",
-    "lint": "node npm-scripts.js lint",
-    "test": "node npm-scripts.js test",
-    "coverage": "node npm-scripts.js coverage",
-    "release": "node npm-scripts.js release"
-  },
-  "jest": {
-    "verbose": true,
-    "testEnvironment": "node",
-    "testRegex": "test/test.*\\.js"
-  },
-  "dependencies": {
-    "@types/debug": "^4.1.7",
-    "@types/events": "^3.0.0",
-    "awaitqueue": "^2.3.3",
-    "bowser": "^2.11.0",
-    "debug": "^4.3.3",
-    "events": "^3.3.0",
-    "fake-mediastreamtrack": "^1.1.6",
-    "h264-profile-level-id": "^1.0.1",
-    "sdp-transform": "^2.14.1",
-    "supports-color": "^9.2.1"
-  },
-  "devDependencies": {
-    "@types/sdp-transform": "^2.4.5",
-    "@types/uuid": "^3.4.9",
-    "@typescript-eslint/eslint-plugin": "^5.9.1",
-    "@typescript-eslint/parser": "^5.9.1",
-    "eslint": "^8.6.0",
-    "eslint-plugin-jest": "^25.3.4",
-    "jest": "^27.4.7",
-    "jest-tobetype": "^1.2.3",
-    "open-cli": "^7.0.1",
-    "tsc-watch": "^4.6.0",
-    "typescript": "^4.5.4",
-    "uuid": "^3.4.0"
-  }
+	"name": "kingchat_h5_lib",
+	"version": "3.0.1",
+	"description": "mediasoup client side TypeScript library",
+	"contributors": [
+		"Iñaki Baz Castillo <ibc@aliax.net> (https://inakibaz.me)",
+		"José Luis Millán <jmillan@aliax.net> (https://github.com/jmillan)"
+	],
+	"repository": {
+		"type": "git",
+		"url": "http://10.200.0.3/jwl/jsyfzx/kingchat_root/kingchat_h5_lib.git"
+	},
+	"main": "lib/index.js",
+	"types": "lib/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./lib/index.d.ts",
+			"default": "./lib/index.js"
+		},
+		"./types": {
+			"types": "./lib/types.d.ts",
+			"default": "./lib/types.js"
+		},
+		"./ortc": {
+			"types": "./lib/ortc.d.ts",
+			"default": "./lib/ortc.js"
+		},
+		"./enhancedEvents": {
+			"ortc": "./lib/enhancedEvents.d.ts",
+			"default": "./lib/enhancedEvents.js"
+		},
+		"./handlers/*": {
+			"types": "./lib/handlers/*.d.ts",
+			"default": "./lib/handlers/*.js"
+		},
+		"./fakeParameters": {
+			"types": "./lib/test/fakeParameters.d.ts",
+			"default": "./lib/test/fakeParameters.js"
+		}
+	},
+	"files": [
+		"LICENSE",
+		"README.md",
+		"npm-scripts.mjs",
+		"npm-scripts.js",
+		"lib"
+	],
+	"engines": {
+		"node": ">=22"
+	},
+	"keywords": [
+		"webrtc",
+		"ortc",
+		"browser",
+		"nodejs"
+	],
+	"scripts": {
+		"prepare": "node npm-scripts.mjs prepare",
+		"prepublishOnly": "node npm-scripts.mjs prepublishOnly",
+		"typescript:build": "node npm-scripts.mjs typescript:build",
+		"typescript:watch": "node npm-scripts.mjs typescript:watch",
+		"lint": "node npm-scripts.mjs lint",
+		"format": "node npm-scripts.mjs format",
+		"test": "node npm-scripts.mjs test",
+		"coverage": "node npm-scripts.mjs coverage",
+		"publish:dry-run": "node npm-scripts.mjs publish:dry-run",
+		"release:check": "node npm-scripts.mjs release:check",
+		"release": "node npm-scripts.mjs release"
+	},
+	"dependencies": {
+		"@types/debug": "^4.1.13",
+		"@types/events-alias": "npm:@types/events@^3.0.3",
+		"awaitqueue": "^3.3.1",
+		"debug": "^4.4.3",
+		"events": "^3.3.0",
+		"fake-mediastreamtrack": "^2.2.1",
+		"h264-profile-level-id": "^2.3.3",
+		"sdp-transform": "^3.0.0",
+		"supports-color": "^11.0.0"
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"@types/jest": "^30.0.0",
+		"@types/node": "^26.6.6",
+		"@types/sdp-transform": "^3.0.0",
+		"eslint": "^10.15.0",
+		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-jest": "^29.17.1",
+		"eslint-plugin-prettier": "^5.5.7",
+		"globals": "^17.14.0",
+		"jest": "^30.5.2",
+		"knip": "^6.48.0",
+		"open-cli": "^9.0.0",
+		"prettier": "^3.10.1",
+		"ts-jest": "^29.4.15",
+		"typescript": "^6.0.3",
+		"typescript-eslint": "^8.74.0"
+	}
 }

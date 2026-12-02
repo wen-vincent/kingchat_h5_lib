@@ -1,17 +1,26 @@
 {
 	"compileOnSave": true,
-	"compilerOptions":
-	{
-		"lib": [ "es2018", "dom" ],
-		"target": "es2018",
-		"module": "commonjs",
-		"moduleResolution": "node",
-		"esModuleInterop": true,
-		"isolatedModules": true,
-		"strict": true,
+	"compilerOptions": {
+		"rootDir": "src",
 		"outDir": "lib",
+		"target": "ES2024",
+		"lib": ["es2024", "dom"],
+		"types": ["node", "jest"],
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
 		"declaration": true,
-		"declarationMap": true
+		"declarationMap": true,
+		"declarationDir": "lib",
+		"isolatedModules": true,
+		"allowUnreachableCode": false,
+		"allowUnusedLabels": false,
+		"noFallthroughCasesInSwitch": true,
+		"noImplicitOverride": true,
+		"noImplicitReturns": true,
+		"noPropertyAccessFromIndexSignature": true,
+		"noUncheckedIndexedAccess": true,
+		"noUncheckedSideEffectImports": true,
+		"strict": true
 	},
-	"include": [ "src" ]
+	"include": ["src"]
 }
