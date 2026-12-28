@@ -15,7 +15,6 @@ import type {
 	ExtendedRtpHeaderExtension,
 } from './RtpParameters';
 import type { SctpStreamParameters } from './SctpParameters';
-import * as utils from './utils';
 
 const RTP_PROBATOR_MID = 'probator';
 const RTP_PROBATOR_SSRC = 1234;
@@ -594,8 +593,11 @@ export function reduceCodecs(
 export function generateProbatorRtpParameters(
 	videoRtpParameters: RtpParameters
 ): RtpParameters {
-	// Clone given reference video RTP parameters.
-	videoRtpParameters = utils.clone<RtpParameters>(videoRtpParameters);
+	// RTP parameters are signaling data. A JSON copy also works when the
+	// parameters returned by the Consumer are wrapped in reactive proxies.
+	videoRtpParameters = JSON.parse(
+		JSON.stringify(videoRtpParameters)
+	) as RtpParameters;
 
 	// This may throw.
 	validateAndNormalizeRtpParameters(videoRtpParameters);

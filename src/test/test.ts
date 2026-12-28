@@ -10,7 +10,8 @@ import * as sdpCommonUtils from '../handlers/sdp/commonUtils';
 import { RemoteSdp } from '../handlers/sdp/RemoteSdp';
 import { UnsupportedError, InvalidStateError } from '../errors';
 import * as utils from '../utils';
-import type { RtpCapabilities } from '../RtpParameters';
+import { generateProbatorRtpParameters } from '../ortc';
+import type { RtpCapabilities, RtpParameters } from '../RtpParameters';
 import { FakeHandler } from '../handlers/FakeHandler';
 import * as fakeParameters from './fakeParameters';
 import { uaTestCases } from './uaTestCases';
@@ -1885,3 +1886,59 @@ test('sdpCommonUtils.extractRtpCapabilities() does not mix up audio and video ex
 
 	expect(rtpCapabilities.headerExtensions!.length).toBe(4);
 });
+
+test.each(['plain', 'proxied root', 'proxied nested fields'] as const)(
+	'generates probation RTP parameters from %s input without modifying it',
+	inputType => {
+		const original: RtpParameters = {
+			mid: '1',
+			codecs: [
+				{
+					mimeType: 'video/VP8',
+					payloadType: 96,
+					clockRate: 90000,
+					parameters: { 'x-google-start-bitrate': 500 },
+					rtcpFeedback: [{ type: 'transport-cc' }],
+				},
+			],
+			headerExtensions: [
+				{
+					uri: 'urn:ietf:params:rtp-hdrext:sdes:mid',
+					id: 1,
+				},
+			],
+			encodings: [{ ssrc: 4321 }],
+			rtcp: { cname: 'remote' },
+		};
+		const snapshot = structuredClone(original);
+		let input = original;
+
+		if (inputType === 'proxied root') {
+			input = new Proxy(original, {});
+		} else if (inputType === 'proxied nested fields') {
+			input = {
+				...original,
+				codecs: [new Proxy(original.codecs[0]!, {})],
+				headerExtensions: new Proxy(original.headerExtensions!, {}),
+			};
+		}
+
+		const probator = generateProbatorRtpParameters(input);
+
+		expect(probator.mid).toBe('probator');
+		expect(probator.codecs).toEqual([
+			{
+				...snapshot.codecs[0],
+				payloadType: 127,
+				rtcpFeedback: [{ type: 'transport-cc', parameter: '' }],
+			},
+		]);
+		expect(probator.headerExtensions).toEqual([
+			{ ...snapshot.headerExtensions![0], encrypt: false, parameters: {} },
+		]);
+		expect(probator.headerExtensions![0]).not.toBe(
+			original.headerExtensions![0]
+		);
+		expect(original).toEqual(snapshot);
+	}
+);
